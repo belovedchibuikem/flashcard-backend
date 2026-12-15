@@ -160,6 +160,15 @@ class Settings(BaseSettings):
     def _parse_cors_origins(cls, v: Any) -> str:
         return _coerce_cors_origins_env(v)
     
+    # Review integrity (off by default — enable via env when clients send timing)
+    REQUIRE_RECALL_ON_FLASHCARD_REVIEW: bool = (
+        os.getenv("REQUIRE_RECALL_ON_FLASHCARD_REVIEW", "false").lower() == "true"
+    )
+    MIN_APP_VERSION_FOR_REVIEW: str = os.getenv("MIN_APP_VERSION_FOR_REVIEW", "1.0.0")
+    ENFORCE_MIN_APP_VERSION_ON_REVIEW: bool = (
+        os.getenv("ENFORCE_MIN_APP_VERSION_ON_REVIEW", "false").lower() == "true"
+    )
+
     # Upload settings
     MAX_UPLOAD_SIZE: int = 50 * 1024 * 1024  # 50MB
     # On Vercel/Lambda, default to /tmp; override with UPLOAD_DIR for VPS/Docker. Docs: filesystem is ephemeral.

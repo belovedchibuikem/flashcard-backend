@@ -214,6 +214,7 @@ class ReviewResponse(Base):
     response_time_seconds = Column(Integer)
     recall_time_seconds = Column(Integer, nullable=True)
     confidence_level = Column(String(20))
+    effective_quality = Column(Integer, nullable=True)
     reviewed_at = Column(DateTime, server_default=func.now())
 
 

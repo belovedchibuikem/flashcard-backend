@@ -2,7 +2,7 @@
 Flashcards router
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 from typing import List, Optional, Tuple, Dict
@@ -18,6 +18,10 @@ from app.models import (
     ReviewResponse,
     ReviewIdempotencyKey,
 )
+from app.answer_match import answer_matches
+from app.app_version_util import version_at_least
+from app.config import settings
+from app import sm2_core
 from app.schemas import (
     FlashcardCreate,
     FlashcardResponse,
@@ -447,10 +451,20 @@ async def get_flashcard(
 @router.post("/review", response_model=ReviewSessionResponse)
 async def create_review_session(
     review_data: ReviewSessionCreate,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """Create a review session and record responses"""
+    app_version = request.headers.get("X-App-Version")
+    if settings.ENFORCE_MIN_APP_VERSION_ON_REVIEW and not version_at_least(
+        app_version, settings.MIN_APP_VERSION_FOR_REVIEW
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_426_UPGRADE_REQUIRED,
+            detail="Please update the app to submit reviews.",
+        )
+
     if review_data.idempotency_key:
         found = (
             db.query(ReviewIdempotencyKey)
@@ -468,46 +482,75 @@ async def create_review_session(
             )
             if prev:
                 return prev
-    # Create review session
+    processed: List[Tuple[bool, ReviewResponseCreate, int, bool]] = []
+
+    for response_data in review_data.responses:
+        flashcard = db.query(Flashcard).filter(
+            Flashcard.id == response_data.flashcard_id,
+            Flashcard.user_id == current_user.id,
+        ).first()
+
+        is_correct = response_data.is_correct
+        user_text = (response_data.user_response or "").strip()
+        if user_text and flashcard and is_correct:
+            if not answer_matches(user_text, flashcard.answer or ""):
+                is_correct = False
+
+        missing_recall = (
+            settings.REQUIRE_RECALL_ON_FLASHCARD_REVIEW
+            and review_data.session_type == "flashcard_review"
+            and response_data.recall_time_seconds is None
+            and version_at_least(app_version, settings.MIN_APP_VERSION_FOR_REVIEW)
+        )
+        effective_q = sm2_core.effective_review_quality(
+            is_correct,
+            response_data.confidence_level,
+            response_time_seconds=response_data.response_time_seconds,
+            recall_time_seconds=response_data.recall_time_seconds,
+            missing_recall_penalty=missing_recall,
+        )
+        processed.append((is_correct, response_data, effective_q, missing_recall))
+
     session = ReviewSession(
         user_id=current_user.id,
         session_type=review_data.session_type,
         topic_id=review_data.topic_id,
-        flashcards_reviewed=len(review_data.responses),
-        correct_count=sum(1 for r in review_data.responses if r.is_correct),
-        incorrect_count=sum(1 for r in review_data.responses if not r.is_correct)
+        flashcards_reviewed=len(processed),
+        correct_count=sum(1 for ok, *_ in processed if ok),
+        incorrect_count=sum(1 for ok, *_ in processed if not ok),
     )
     db.add(session)
     db.commit()
     db.refresh(session)
-    
-    # Record individual responses and update spaced repetition
-    for response_data in review_data.responses:
-        # Create review response
+
+    for is_correct, response_data, effective_q, missing_recall in processed:
         review_response = ReviewResponse(
             review_session_id=session.id,
             flashcard_id=response_data.flashcard_id,
-            is_correct=response_data.is_correct,
+            user_response=response_data.user_response,
+            is_correct=is_correct,
             confidence_level=response_data.confidence_level,
             response_time_seconds=response_data.response_time_seconds,
             recall_time_seconds=response_data.recall_time_seconds,
+            effective_quality=effective_q,
         )
         db.add(review_response)
-        
-        # Update spaced repetition
+
         sr = db.query(SpacedRepetition).filter(
             SpacedRepetition.user_id == current_user.id,
             SpacedRepetition.flashcard_id == response_data.flashcard_id
         ).first()
-        
+
         if sr:
             spaced_repetition_service.record_review(
                 sr,
-                response_data.is_correct,
-                response_data.confidence_level,
+                is_correct,
+                response_data.confidence_level or "medium",
                 db,
                 response_time_seconds=response_data.response_time_seconds,
                 recall_time_seconds=response_data.recall_time_seconds,
+                missing_recall_penalty=missing_recall,
+                effective_quality=effective_q,
             )
     
     session.completed_at = datetime.now()

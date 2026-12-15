@@ -25,12 +25,14 @@ class SpacedRepetitionService:
         *,
         response_time_seconds: Optional[int] = None,
         recall_time_seconds: Optional[int] = None,
+        missing_recall_penalty: bool = False,
     ) -> int:
         return sm2_core.effective_review_quality(
             is_correct,
             confidence_level,
             response_time_seconds=response_time_seconds,
             recall_time_seconds=recall_time_seconds,
+            missing_recall_penalty=missing_recall_penalty,
         )
 
     def calculate_next_review(
@@ -108,12 +110,19 @@ class SpacedRepetitionService:
         *,
         response_time_seconds: Optional[int] = None,
         recall_time_seconds: Optional[int] = None,
+        missing_recall_penalty: bool = False,
+        effective_quality: Optional[int] = None,
     ) -> SpacedRepetition:
-        quality = self.quality_from_review(
-            is_correct,
-            confidence_level,
-            response_time_seconds=response_time_seconds,
-            recall_time_seconds=recall_time_seconds,
+        quality = (
+            effective_quality
+            if effective_quality is not None
+            else self.quality_from_review(
+                is_correct,
+                confidence_level,
+                response_time_seconds=response_time_seconds,
+                recall_time_seconds=recall_time_seconds,
+                missing_recall_penalty=missing_recall_penalty,
+            )
         )
         passed = quality >= 3
 

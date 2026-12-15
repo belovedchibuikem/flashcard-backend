@@ -73,6 +73,7 @@ def effective_review_quality(
     *,
     response_time_seconds: Optional[int] = None,
     recall_time_seconds: Optional[int] = None,
+    missing_recall_penalty: bool = False,
 ) -> int:
     """
     Blend self-reported confidence with timing so inflated "easy" grades cannot
@@ -90,8 +91,12 @@ def effective_review_quality(
     if tq is not None:
         time_qualities.append(tq)
     if not time_qualities:
-        return user_q
-    return min(user_q, min(time_qualities))
+        base = user_q
+    else:
+        base = min(user_q, min(time_qualities))
+    if missing_recall_penalty and recall_time_seconds is None and is_correct:
+        return min(base, 3)
+    return base
 
 
 def confidence_level_from_quality(quality: int) -> str:
