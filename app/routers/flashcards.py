@@ -489,7 +489,8 @@ async def create_review_session(
             flashcard_id=response_data.flashcard_id,
             is_correct=response_data.is_correct,
             confidence_level=response_data.confidence_level,
-            response_time_seconds=response_data.response_time_seconds
+            response_time_seconds=response_data.response_time_seconds,
+            recall_time_seconds=response_data.recall_time_seconds,
         )
         db.add(review_response)
         
@@ -504,7 +505,9 @@ async def create_review_session(
                 sr,
                 response_data.is_correct,
                 response_data.confidence_level,
-                db
+                db,
+                response_time_seconds=response_data.response_time_seconds,
+                recall_time_seconds=response_data.recall_time_seconds,
             )
     
     session.completed_at = datetime.now()

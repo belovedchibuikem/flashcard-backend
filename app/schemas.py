@@ -199,6 +199,10 @@ class ReviewResponseCreate(BaseModel):
     is_correct: bool
     confidence_level: Optional[str] = "medium"
     response_time_seconds: Optional[int] = None
+    """Seconds from prompt shown until answer revealed (pre-flip recall)."""
+    recall_time_seconds: Optional[int] = None
+    """Seconds before revealing the answer (objective recall signal)."""
+    recall_time_seconds: Optional[int] = None
 
 
 class ReviewSessionCreate(BaseModel):

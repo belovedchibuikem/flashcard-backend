@@ -31,6 +31,78 @@ def quality_from_review(is_correct: bool, confidence_level: Optional[str]) -> in
     return 4
 
 
+def quality_from_recall_seconds(recall_seconds: Optional[int]) -> Optional[int]:
+    """Objective signal: seconds from seeing the prompt until revealing the answer."""
+    if recall_seconds is None:
+        return None
+    s = max(0, int(recall_seconds))
+    if s < 2:
+        return 3
+    if s <= 8:
+        return 5
+    if s <= 20:
+        return 4
+    if s <= 45:
+        return 3
+    if s <= 90:
+        return 3
+    return 2
+
+
+def quality_from_total_response_seconds(
+    response_seconds: Optional[int],
+) -> Optional[int]:
+    """Objective signal: seconds from prompt shown until review submitted (includes reading answer)."""
+    if response_seconds is None:
+        return None
+    s = max(0, int(response_seconds))
+    if s <= 15:
+        return 5
+    if s <= 45:
+        return 4
+    if s <= 120:
+        return 3
+    if s <= 240:
+        return 3
+    return 2
+
+
+def effective_review_quality(
+    is_correct: bool,
+    confidence_level: Optional[str],
+    *,
+    response_time_seconds: Optional[int] = None,
+    recall_time_seconds: Optional[int] = None,
+) -> int:
+    """
+    Blend self-reported confidence with timing so inflated "easy" grades cannot
+    dominate scheduling. Uses the more conservative (lower) quality when timing
+    is present. Clients without timing behave exactly as before.
+    """
+    if not is_correct:
+        return 0
+    user_q = quality_from_review(True, confidence_level)
+    time_qualities: list[int] = []
+    rq = quality_from_recall_seconds(recall_time_seconds)
+    if rq is not None:
+        time_qualities.append(rq)
+    tq = quality_from_total_response_seconds(response_time_seconds)
+    if tq is not None:
+        time_qualities.append(tq)
+    if not time_qualities:
+        return user_q
+    return min(user_q, min(time_qualities))
+
+
+def confidence_level_from_quality(quality: int) -> str:
+    """Map SM-2 quality back to stored confidence for analytics consistency."""
+    if quality >= 5:
+        return "easy"
+    if quality >= 4:
+        return "medium"
+    return "hard"
+
+
 def ease_delta_for_quality(quality: int) -> Decimal:
     """SM-2 EF change: 0.1 - (5-q) * (0.08 + (5-q) * 0.02)."""
     q = Decimal(str(quality))

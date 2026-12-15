@@ -7,6 +7,7 @@ from app.sm2_core import (
     INITIAL_EASE_FACTOR,
     calculate_next_review,
     ease_delta_for_quality,
+    effective_review_quality,
     quality_from_review,
 )
 
@@ -22,6 +23,26 @@ def test_quality_correct_easy_and_medium() -> None:
 
 def test_quality_incorrect_ignores_confidence() -> None:
     assert quality_from_review(False, "easy") == 0
+
+
+def test_effective_quality_without_timing_matches_confidence() -> None:
+    assert effective_review_quality(True, "easy") == 5
+    assert effective_review_quality(True, "hard") == 3
+
+
+def test_recall_instant_flip_not_full_easy_credit() -> None:
+    from app.sm2_core import quality_from_recall_seconds
+
+    assert quality_from_recall_seconds(1) == 3
+
+
+def test_effective_quality_caps_inflated_easy_with_slow_recall() -> None:
+    assert effective_review_quality(
+        True, "easy", recall_time_seconds=120
+    ) == 2
+    assert effective_review_quality(
+        True, "easy", recall_time_seconds=6
+    ) == 5
 
 
 def test_first_success_sets_interval_one() -> None:

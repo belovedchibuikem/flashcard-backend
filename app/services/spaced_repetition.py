@@ -19,9 +19,19 @@ class SpacedRepetitionService:
         self.initial_ease_factor = sm2_core.INITIAL_EASE_FACTOR
 
     def quality_from_review(
-        self, is_correct: bool, confidence_level: Optional[str]
+        self,
+        is_correct: bool,
+        confidence_level: Optional[str],
+        *,
+        response_time_seconds: Optional[int] = None,
+        recall_time_seconds: Optional[int] = None,
     ) -> int:
-        return sm2_core.quality_from_review(is_correct, confidence_level)
+        return sm2_core.effective_review_quality(
+            is_correct,
+            confidence_level,
+            response_time_seconds=response_time_seconds,
+            recall_time_seconds=recall_time_seconds,
+        )
 
     def calculate_next_review(
         self,
@@ -95,8 +105,16 @@ class SpacedRepetitionService:
         is_correct: bool,
         confidence_level: str,
         db,
+        *,
+        response_time_seconds: Optional[int] = None,
+        recall_time_seconds: Optional[int] = None,
     ) -> SpacedRepetition:
-        quality = self.quality_from_review(is_correct, confidence_level)
+        quality = self.quality_from_review(
+            is_correct,
+            confidence_level,
+            response_time_seconds=response_time_seconds,
+            recall_time_seconds=recall_time_seconds,
+        )
         passed = quality >= 3
 
         if passed:
