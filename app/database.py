@@ -29,6 +29,10 @@ def _normalize_database_url(url: str) -> str:
     u = (url or "").strip()
     if u.startswith("postgres://"):
         u = u.replace("postgres://", "postgresql://", 1)
+    # SQLAlchemy 2.x treats plain postgresql:// as psycopg v3 ("import psycopg").
+    # Vercel/requirements use psycopg2-binary — force that driver for Neon URLs.
+    if u.startswith("postgresql://"):
+        u = "postgresql+psycopg2://" + u[len("postgresql://") :]
     return u
 
 
@@ -37,7 +41,7 @@ def _build_engine(url: str) -> Engine:
     if not u:
         raise ValueError("DATABASE_URL is empty")
     common = dict(pool_pre_ping=True, pool_recycle=3600, echo=settings.DEBUG)
-    if u.startswith("postgresql://"):
+    if u.startswith("postgresql"):
         return create_engine(
             u,
             pool_size=5,
@@ -66,7 +70,7 @@ def _initialize_database() -> None:
         )
     )
     IS_POSTGRESQL = bool(
-        DATABASE_URL and DATABASE_URL.startswith("postgresql://")
+        DATABASE_URL and DATABASE_URL.startswith("postgresql")
     )
     try:
         engine = _build_engine(raw)
