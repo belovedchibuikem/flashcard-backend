@@ -60,8 +60,13 @@ load_dotenv()
 
 # Create database tables (only if database is available)
 try:
-    Base.metadata.create_all(bind=engine)
-    logger.info("Database tables created/verified")
+    from app.database import engine as db_engine
+
+    if db_engine is not None:
+        Base.metadata.create_all(bind=db_engine)
+        logger.info("Database tables created/verified")
+    else:
+        logger.warning("Skipping create_all: database engine not configured.")
 except Exception as e:
     logger.warning(f"Could not create database tables: {e}. This is OK if database is not available yet.")
 
@@ -123,25 +128,25 @@ async def health_check():
         "version": "1.0.0"
     }
     
-    # Check database connection (optional)
-    try:
-        from app.database import SessionLocal
-        from sqlalchemy import text
-        if settings.DATABASE_URL:
+    from app.database import SessionLocal, database_status
+
+    db_meta = database_status()
+    if not db_meta["configured"]:
+        health_status["database"] = "not_configured"
+        if db_meta.get("error"):
+            health_status["database_error"] = db_meta["error"]
+    else:
+        try:
+            from sqlalchemy import text
+
             db = SessionLocal()
             db.execute(text("SELECT 1"))
             db.close()
             health_status["database"] = "connected"
-        else:
-            health_status["database"] = "not_configured"
-    except Exception as e:
-        logger.warning(
-            "Database check failed (Vercel Postgres): %s",
-            str(e),
-            exc_info=True,
-        )
-        health_status["database"] = "unavailable"
-        health_status["database_error"] = str(e)
+        except Exception as e:
+            logger.warning("Database check failed: %s", str(e), exc_info=True)
+            health_status["database"] = "unavailable"
+            health_status["database_error"] = str(e)
     
     # Return 200 even if DB is unavailable (API is still functional)
     return health_status
